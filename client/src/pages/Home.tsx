@@ -1,10 +1,11 @@
 import { useMemo, useState } from "react";
 import { trpc } from "@/lib/trpc";
+import { useTheme } from "@/contexts/ThemeContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
-import { AlertCircle, Check, ChevronRight, Clock3, FileText, Mail, Plus, RefreshCw, Send, ShieldCheck, Trash2, X } from "lucide-react";
+import { AlertCircle, Check, ChevronRight, Clock3, FileText, Mail, Moon, Plus, RefreshCw, Send, ShieldCheck, Sun, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -28,10 +29,13 @@ export default function Home() {
   const [message, setMessage] = useState("");
   const [testRecipient, setTestRecipient] = useState("");
   const [showPreview, setShowPreview] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
   const [selectedCampaignId, setSelectedCampaignId] = useState<number | null>(null);
   const [suppressionEmail, setSuppressionEmail] = useState("");
   const [suppressionNote, setSuppressionNote] = useState("");
   const stats = useMemo(() => parseRecipients(recipientsRaw), [recipientsRaw]);
+  const { theme, toggleTheme } = useTheme();
+  const configQuery = trpc.campaigns.config.useQuery();
   const campaignsQuery = trpc.campaigns.list.useQuery();
   const selectedQuery = trpc.campaigns.get.useQuery({ id: selectedCampaignId! }, { enabled: selectedCampaignId !== null });
   const suppressionsQuery = trpc.suppressions.list.useQuery();
@@ -62,6 +66,10 @@ export default function Home() {
   const canSend = stats.valid > 0 && subject.trim().length > 0 && message.trim().length > 0 && !sendMutation.isPending;
   const handleSend = () => {
     if (!canSend) { toast.error("Add valid recipients, a subject, and a message first."); return; }
+    setShowConfirm(true);
+  };
+  const confirmSend = () => {
+    setShowConfirm(false);
     sendMutation.mutate({ recipients: stats.validEmails, subject, message });
   };
   const handleTest = () => {
@@ -74,7 +82,7 @@ export default function Home() {
     <div className="app-shell">
       <header className="topbar">
         <div className="brand"><span className="brand-mark"><Mail size={16} /></span><span>Personal Mailer</span></div>
-        <div className="topbar-note"><span className="status-dot" /> Private workspace <span className="slash">/</span> plain-text delivery</div>
+        <div className="topbar-actions"><div className="topbar-note"><span className="status-dot" /> Private workspace <span className="slash">/</span> plain-text delivery</div><button className="theme-toggle" onClick={toggleTheme} aria-label="Toggle color mode">{theme === "dark" ? <Sun size={13} /> : <Moon size={13} />} {theme === "dark" ? "Light" : "Dark"}</button></div>
       </header>
 
       <main className="workspace">
@@ -115,7 +123,8 @@ export default function Home() {
         </section>
       </main>
 
-      {showPreview && <div className="preview-overlay" role="dialog" aria-modal="true"><div className="preview-modal"><div className="preview-head"><div><p className="eyebrow">PREVIEW</p><h2>{subject || "Untitled message"}</h2></div><button className="icon-button" onClick={() => setShowPreview(false)} title="Close"><X size={18} /></button></div><div className="preview-to"><span>To</span><strong>{stats.valid ? `${stats.valid} valid recipients` : "No valid recipients yet"}</strong></div><pre className="preview-body">{message || "Your message will appear here."}</pre><div className="preview-foot"><span>Plain text email</span><Button className="send-btn" onClick={() => { setShowPreview(false); handleSend(); }} disabled={!canSend}><Send size={15} /> Send emails</Button></div></div></div>}
+      {showPreview && <div className="preview-overlay" role="dialog" aria-modal="true"><div className="preview-modal"><div className="preview-head"><div><p className="eyebrow">PREVIEW</p><h2>{subject || "Untitled message"}</h2></div><button className="icon-button" onClick={() => setShowPreview(false)} title="Close"><X size={18} /></button></div><div className="preview-to"><span>From</span><strong>{configQuery.data?.fromName ? `${configQuery.data.fromName} <${configQuery.data.from}>` : configQuery.data?.from || "Not configured"}</strong></div><div className="preview-to preview-subject"><span>Subject</span><strong>{subject || "Untitled message"}</strong></div><pre className="preview-body">{message || "Your message will appear here."}</pre><div className="preview-foot"><span>Plain text email</span><Button className="send-btn" onClick={() => { setShowPreview(false); handleSend(); }} disabled={!canSend}><Send size={15} /> Send emails</Button></div></div></div>}
+      {showConfirm && <div className="preview-overlay" role="dialog" aria-modal="true"><div className="confirm-modal"><p className="eyebrow">FINAL CHECK</p><h2>You are about to send to {stats.valid} recipients.</h2><p>This will send the message through your configured provider. Suppressed addresses are skipped and each result is saved.</p><div className="confirm-actions"><Button variant="outline" onClick={() => setShowConfirm(false)}>Cancel</Button><Button className="send-btn" onClick={confirmSend}><Send size={15} /> Confirm send</Button></div></div></div>}
     </div>
   );
 }

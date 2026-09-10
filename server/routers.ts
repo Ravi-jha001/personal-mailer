@@ -78,6 +78,10 @@ export const appRouter = router({
   }),
 
   campaigns: router({
+    config: publicProcedure.query(() => ({
+      from: process.env.EMAIL_FROM || "Not configured",
+      fromName: process.env.EMAIL_FROM_NAME || "",
+    })),
     list: publicProcedure.query(() => listCampaigns()),
     get: publicProcedure.input(z.object({ id: z.number().int().positive() })).query(({ input }) => getCampaign(input.id)),
     sendTest: publicProcedure
