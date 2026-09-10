@@ -19,6 +19,7 @@ export const campaigns = mysqlTable("campaigns", {
   total: int("total").notNull().default(0),
   sent: int("sent").notNull().default(0),
   failed: int("failed").notNull().default(0),
+  suppressed: int("suppressed").notNull().default(0),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
 });
 
@@ -26,7 +27,7 @@ export const campaignRecipients = mysqlTable("campaignRecipients", {
   id: int("id").autoincrement().primaryKey(),
   campaignId: int("campaignId").notNull(),
   email: varchar("email", { length: 320 }).notNull(),
-  status: mysqlEnum("status", ["pending", "sent", "failed"]).notNull().default("pending"),
+  status: mysqlEnum("status", ["pending", "sent", "failed", "suppressed"]).notNull().default("pending"),
   error: text("error"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
 });

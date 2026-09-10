@@ -23,6 +23,18 @@ function formatDate(date: string | Date) {
   return new Date(date).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
+function CampaignResults({ campaignId }: { campaignId: number | null }) {
+  if (campaignId === null) {
+    return <section className="panel results-panel"><div className="section-heading"><div><p className="eyebrow">RESULTS</p><h2>Recipient results</h2></div></div><div className="results-empty"><AlertCircle size={18} /><span>Choose a campaign from the history to inspect each recipient.</span></div></section>;
+  }
+  return <CampaignResultsLoaded campaignId={campaignId} />;
+}
+
+function CampaignResultsLoaded({ campaignId }: { campaignId: number }) {
+  const selectedQuery = trpc.campaigns.get.useQuery({ id: campaignId });
+  return <section className="panel results-panel"><div className="section-heading"><div><p className="eyebrow">RESULTS</p><h2>{selectedQuery.data ? selectedQuery.data.subject : "Loading results…"}</h2></div>{selectedQuery.data && <div className="result-summary"><span>{selectedQuery.data.total} total</span><span className="sent-text">{selectedQuery.data.sent} sent</span><span className="failed-text">{selectedQuery.data.failed} failed</span><span className="suppressed-text">{selectedQuery.data.suppressed} skipped</span></div>}</div>{selectedQuery.data ? <div className="results-table"><div className="table-head"><span>Email</span><span>Status</span><span>Error</span></div>{selectedQuery.data.recipients.map(recipient => <div className="table-row" key={recipient.id}><span className="email-cell">{recipient.email}</span><Badge className={`status-badge ${recipient.status}`}>{recipient.status}</Badge><span className="error-cell">{recipient.error || "—"}</span></div>)}</div> : <div className="results-empty"><AlertCircle size={18} /><span>Loading recipient results…</span></div>}</section>;
+}
+
 export default function Home() {
   const [recipientsRaw, setRecipientsRaw] = useState("");
   const [subject, setSubject] = useState("");
@@ -37,16 +49,14 @@ export default function Home() {
   const { theme, toggleTheme } = useTheme();
   const configQuery = trpc.campaigns.config.useQuery();
   const campaignsQuery = trpc.campaigns.list.useQuery();
-  const selectedQuery = trpc.campaigns.get.useQuery({ id: selectedCampaignId! }, { enabled: selectedCampaignId !== null });
   const suppressionsQuery = trpc.suppressions.list.useQuery();
   const utils = trpc.useUtils();
 
   const sendMutation = trpc.campaigns.send.useMutation({
     onSuccess: result => {
-      toast.success(`Campaign finished: ${result.sent} sent, ${result.failed} failed.`);
+      toast.success(`Campaign finished: ${result.sent} sent, ${result.failed} failed, ${result.suppressed} skipped.`);
       setSelectedCampaignId(result.campaignId);
       void campaignsQuery.refetch();
-      void selectedQuery.refetch();
     },
     onError: error => toast.error(error.message),
   });
@@ -117,7 +127,7 @@ export default function Home() {
         </div>
 
         <section className="lower-grid">
-          <section className="panel results-panel"><div className="section-heading"><div><p className="eyebrow">RESULTS</p><h2>{selectedQuery.data ? selectedQuery.data.subject : "Recipient results"}</h2></div>{selectedQuery.data && <div className="result-summary"><span>{selectedQuery.data.total} total</span><span className="sent-text">{selectedQuery.data.sent} sent</span><span className="failed-text">{selectedQuery.data.failed} failed</span></div>}</div>{selectedQuery.data ? <div className="results-table"><div className="table-head"><span>Email</span><span>Status</span><span>Error</span></div>{selectedQuery.data.recipients.map(recipient => <div className="table-row" key={recipient.id}><span className="email-cell">{recipient.email}</span><Badge className={`status-badge ${recipient.status}`}>{recipient.status}</Badge><span className="error-cell">{recipient.error || "—"}</span></div>)}</div> : <div className="results-empty"><AlertCircle size={18} /><span>Choose a campaign from the history to inspect each recipient.</span></div>}</section>
+          <CampaignResults campaignId={selectedCampaignId} />
 
           <section className="panel suppression-panel"><div className="side-heading"><div><p className="eyebrow">SUPPRESSION LIST</p><h3>Do not send to these</h3></div><ShieldCheck size={18} /></div><div className="suppression-form"><Input value={suppressionEmail} onChange={event => setSuppressionEmail(event.target.value)} placeholder="email@example.com" /><Input value={suppressionNote} onChange={event => setSuppressionNote(event.target.value)} placeholder="Optional note" /><Button className="add-btn" onClick={() => addSuppressionMutation.mutate({ email: suppressionEmail, note: suppressionNote || undefined })} disabled={addSuppressionMutation.isPending}><Plus size={15} /> Add</Button></div><div className="suppression-list">{suppressionsQuery.data?.length ? suppressionsQuery.data.map(entry => <div className="suppression-item" key={entry.id}><div><strong>{entry.email}</strong><span>{entry.note || "No note"}</span></div><button className="icon-button danger" onClick={() => removeSuppressionMutation.mutate({ id: entry.id })} title="Remove"><Trash2 size={15} /></button></div>) : <div className="empty-state small">No suppressed addresses.</div>}</div></section>
         </section>

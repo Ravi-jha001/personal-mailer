@@ -1,5 +1,5 @@
 import { TRPCError } from "@trpc/server";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { COOKIE_NAME } from "@shared/const";
@@ -38,6 +38,16 @@ function requireProvider() {
   return { apiKey, from, fromName: process.env.EMAIL_FROM_NAME || "" };
 }
 
+function sanitizeProviderError(status: number, body: string) {
+  const key = process.env.EMAIL_PROVIDER_API_KEY;
+  const escapedKey = key?.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const safeBody = body
+    .replace(/Bearer\s+[^\s"']+/gi, "Bearer [redacted]")
+    .replace(escapedKey ? new RegExp(escapedKey, "g") : /$^/g, "[redacted]")
+    .slice(0, 180);
+  return `Provider rejected the message (${status})${safeBody ? `: ${safeBody}` : ""}`;
+}
+
 async function sendThroughResend(to: string, subject: string, message: string) {
   const { apiKey, from, fromName } = requireProvider();
   const response = await fetch("https://api.resend.com/emails", {
@@ -55,7 +65,7 @@ async function sendThroughResend(to: string, subject: string, message: string) {
   });
   if (!response.ok) {
     const body = await response.text();
-    throw new Error(`Provider rejected the message (${response.status})${body ? `: ${body.slice(0, 180)}` : ""}`);
+    throw new Error(sanitizeProviderError(response.status, body));
   }
 }
 
@@ -111,16 +121,17 @@ export const appRouter = router({
         lastCampaignStartedAt = now;
         const suppressed = await getSuppressedEmails(valid);
         const [campaign] = await db.insert(campaigns).values({ subject: input.subject.trim(), message: input.message, total: valid.length, sent: 0, failed: 0 }).$returningId();
+        const eligible = valid.filter(email => !suppressed.has(email));
         await db.insert(campaignRecipients).values(valid.map(email => ({
           campaignId: campaign.id,
           email,
-          status: suppressed.has(email) ? "failed" as const : "pending" as const,
-          error: suppressed.has(email) ? "Suppressed: this address is on your suppression list." : null,
+          status: suppressed.has(email) ? "suppressed" as const : "pending" as const,
+          error: null,
         })));
 
         const rows = await db.select().from(campaignRecipients).where(eq(campaignRecipients.campaignId, campaign.id)).orderBy(campaignRecipients.id);
         for (const row of rows) {
-          if (row.status === "failed") continue;
+          if (row.status === "suppressed") continue;
           try {
             await sendThroughResend(row.email, input.subject.trim(), input.message);
             await db.update(campaignRecipients).set({ status: "sent", error: null }).where(eq(campaignRecipients.id, row.id));
@@ -131,15 +142,12 @@ export const appRouter = router({
           await new Promise(resolve => setTimeout(resolve, DELIVERY_DELAY_MS));
         }
 
-        const [summary] = await db
-          .select({ sent: campaigns.sent, failed: campaigns.failed })
-          .from(campaigns)
-          .where(eq(campaigns.id, campaign.id));
         const results = await db.select().from(campaignRecipients).where(eq(campaignRecipients.campaignId, campaign.id));
         const sent = results.filter(item => item.status === "sent").length;
         const failed = results.filter(item => item.status === "failed").length;
-        await db.update(campaigns).set({ sent, failed }).where(eq(campaigns.id, campaign.id));
-        return { campaignId: campaign.id, sent, failed, total: valid.length };
+        const suppressedCount = results.filter(item => item.status === "suppressed").length;
+        await db.update(campaigns).set({ sent, failed, suppressed: suppressedCount }).where(eq(campaigns.id, campaign.id));
+        return { campaignId: campaign.id, sent, failed, suppressed: suppressedCount, total: valid.length, eligible: eligible.length };
       }),
   }),
 

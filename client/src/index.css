@@ -85,4 +85,5 @@ textarea::placeholder, input::placeholder { color: #aaa69d; }
 .dark .history-item:hover, .dark .history-item.active, .dark .icon-button:hover { background: #33312c; }
 .dark .table-row, .dark .suppression-item { border-color: #34332f; }
 .dark .preview-modal { background: var(--paper); }
+.suppressed-text { color: #9a8241; }.status-badge.suppressed { background: var(--yellow); color: #887125; }
 .preview-to + .preview-to { margin-top: 0; border-top: 0; }.preview-to span { min-width: 52px; }.preview-body { color: var(--ink); }.confirm-modal { width: min(470px, 100%); background: var(--paper); border-radius: 14px; padding: 28px; box-shadow: 0 24px 80px rgba(37,36,31,.2); }.confirm-modal h2 { font-size: 24px; line-height: 1.2; margin-bottom: 13px; }.confirm-modal p:not(.eyebrow) { color: var(--muted); font-size: 12px; line-height: 1.65; }.confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 24px; }

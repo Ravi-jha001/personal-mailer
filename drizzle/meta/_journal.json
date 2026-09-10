@@ -15,6 +15,13 @@
       "when": 1789050214572,
       "tag": "0001_wild_mariko_yashida",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "5",
+      "when": 1789055736034,
+      "tag": "0002_equal_human_robot",
+      "breakpoints": true
     }
   ]
 }

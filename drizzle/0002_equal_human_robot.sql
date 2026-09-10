@@ -1,0 +1,2 @@
+ALTER TABLE `campaignRecipients` MODIFY COLUMN `status` enum('pending','sent','failed','suppressed') NOT NULL DEFAULT 'pending';--> statement-breakpoint
+ALTER TABLE `campaigns` ADD `suppressed` int DEFAULT 0 NOT NULL;
