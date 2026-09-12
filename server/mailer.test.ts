@@ -12,9 +12,9 @@ describe("mailer input rules", () => {
   });
 
   it("does not expose a provider key when configuration is missing", async () => {
-    const originalKey = process.env.EMAIL_PROVIDER_API_KEY;
-    delete process.env.EMAIL_PROVIDER_API_KEY;
-    expect(process.env.EMAIL_PROVIDER_API_KEY).toBeUndefined();
-    process.env.EMAIL_PROVIDER_API_KEY = originalKey;
+    const originalKey = process.env.BREVO_API_KEY;
+    delete process.env.BREVO_API_KEY;
+    expect(process.env.BREVO_API_KEY).toBeUndefined();
+    process.env.BREVO_API_KEY = originalKey;
   });
 });

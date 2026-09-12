@@ -18,7 +18,7 @@ import {
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_RECIPIENTS = 100;
-const MIN_SEND_INTERVAL_MS = 60_000;
+const MIN_SEND_INTERVAL_MS = 10_000;
 const DELIVERY_DELAY_MS = 180;
 let lastCampaignStartedAt = 0;
 
@@ -27,19 +27,19 @@ function normalizeEmail(email: string) {
 }
 
 function requireProvider() {
-  const apiKey = process.env.EMAIL_PROVIDER_API_KEY;
+  const apiKey = process.env.BREVO_API_KEY;
   const from = process.env.EMAIL_FROM;
   if (!apiKey || !from) {
     throw new TRPCError({
       code: "PRECONDITION_FAILED",
-      message: "Email provider is not configured. Add EMAIL_PROVIDER_API_KEY and EMAIL_FROM on the server.",
+      message: "Email provider is not configured. Add BREVO_API_KEY and EMAIL_FROM on the server.",
     });
   }
   return { apiKey, from, fromName: process.env.EMAIL_FROM_NAME || "" };
 }
 
 function sanitizeProviderError(status: number, body: string) {
-  const key = process.env.EMAIL_PROVIDER_API_KEY;
+  const key = process.env.BREVO_API_KEY;
   const escapedKey = key?.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const safeBody = body
     .replace(/Bearer\s+[^\s"']+/gi, "Bearer [redacted]")
@@ -48,19 +48,20 @@ function sanitizeProviderError(status: number, body: string) {
   return `Provider rejected the message (${status})${safeBody ? `: ${safeBody}` : ""}`;
 }
 
-async function sendThroughResend(to: string, subject: string, message: string) {
+async function sendThroughBrevo(to: string, subject: string, message: string) {
   const { apiKey, from, fromName } = requireProvider();
-  const response = await fetch("https://api.resend.com/emails", {
+  const response = await fetch("https://api.brevo.com/v3/smtp/email", {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${apiKey}`,
+      accept: "application/json",
+      "api-key": apiKey,
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      from: fromName ? `${fromName} <${from}>` : from,
-      to: [to],
+      sender: fromName ? { email: from, name: fromName } : { email: from },
+      to: [{ email: to }],
       subject,
-      text: message,
+      textContent: message,
     }),
   });
   if (!response.ok) {
@@ -100,7 +101,7 @@ export const appRouter = router({
         if (!EMAIL_PATTERN.test(input.to)) {
           throw new TRPCError({ code: "BAD_REQUEST", message: "Enter a valid test recipient email." });
         }
-        await sendThroughResend(input.to, input.subject, input.message);
+        await sendThroughBrevo(input.to, input.subject, input.message);
         return { success: true };
       }),
     send: publicProcedure
@@ -133,7 +134,7 @@ export const appRouter = router({
         for (const row of rows) {
           if (row.status === "suppressed") continue;
           try {
-            await sendThroughResend(row.email, input.subject.trim(), input.message);
+            await sendThroughBrevo(row.email, input.subject.trim(), input.message);
             await db.update(campaignRecipients).set({ status: "sent", error: null }).where(eq(campaignRecipients.id, row.id));
           } catch (error) {
             const message = error instanceof Error ? error.message : "Unknown provider error";
