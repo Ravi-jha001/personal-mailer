@@ -1,8 +1,10 @@
 import { COOKIE_NAME, ONE_YEAR_MS, OAUTH_STATE_COOKIE, decodeOAuthState } from "@shared/const";
 import { parse as parseCookieHeader } from "cookie";
+import { randomUUID } from "node:crypto";
 import type { Express, Request, Response } from "express";
 import * as db from "../db";
-import { getSessionCookieOptions } from "./cookies";
+import { getSessionCookieOptions, isSecureRequest } from "./cookies";
+import { ENV } from "./env";
 import { sdk } from "./sdk";
 
 function getQueryParam(req: Request, key: string): string | undefined {
@@ -11,6 +13,37 @@ function getQueryParam(req: Request, key: string): string | undefined {
 }
 
 export function registerOAuthRoutes(app: Express) {
+  app.get("/api/oauth/start", (req: Request, res: Response) => {
+    if (!ENV.oAuthServerUrl || !ENV.appId) {
+      res.status(500).json({ error: "OAuth is not configured" });
+      return;
+    }
+
+    const nonce = randomUUID();
+    const secure = isSecureRequest(req);
+    const stateCookieName = secure ? OAUTH_STATE_COOKIE : "oauth_state";
+    const configuredBackendUrl = ENV.publicBackendUrl.replace(/\/+$/, "");
+    const requestOrigin = `${req.protocol}://${req.get("host")}`;
+    const backendOrigin = configuredBackendUrl || requestOrigin;
+    const redirectUri = `${backendOrigin}/api/oauth/callback`;
+    const state = Buffer.from(JSON.stringify({ redirectUri, nonce })).toString("base64");
+
+    res.cookie(stateCookieName, nonce, {
+      httpOnly: true,
+      maxAge: 10 * 60 * 1000,
+      path: "/",
+      sameSite: "none",
+      secure,
+    });
+
+    const url = new URL(`${ENV.oAuthServerUrl.replace(/\/+$/, "")}/app-auth`);
+    url.searchParams.set("appId", ENV.appId);
+    url.searchParams.set("redirectUri", redirectUri);
+    url.searchParams.set("state", state);
+    url.searchParams.set("type", "signIn");
+    res.redirect(302, url.toString());
+  });
+
   app.get("/api/oauth/callback", async (req: Request, res: Response) => {
     const code = getQueryParam(req, "code");
     const state = getQueryParam(req, "state");
@@ -24,12 +57,13 @@ export function registerOAuthRoutes(app: Express) {
     // startLogin set in the browser that began this login. An attacker can
     // forge `state`, but cannot plant this cookie in the victim's browser.
     const { nonce } = decodeOAuthState(state);
-    const expectedNonce = parseCookieHeader(req.headers.cookie ?? "")[OAUTH_STATE_COOKIE];
+    const stateCookieName = isSecureRequest(req) ? OAUTH_STATE_COOKIE : "oauth_state";
+    const expectedNonce = parseCookieHeader(req.headers.cookie ?? "")[stateCookieName];
     if (!nonce || nonce !== expectedNonce) {
       res.status(403).json({ error: "invalid oauth state" });
       return;
     }
-    res.clearCookie(OAUTH_STATE_COOKIE, { path: "/", secure: true, sameSite: "none" });
+    res.clearCookie(stateCookieName, { path: "/", secure: isSecureRequest(req), sameSite: "none" });
 
     try {
       const tokenResponse = await sdk.exchangeCodeForToken(code, state);
@@ -56,7 +90,7 @@ export function registerOAuthRoutes(app: Express) {
       const cookieOptions = getSessionCookieOptions(req);
       res.cookie(COOKIE_NAME, sessionToken, { ...cookieOptions, maxAge: ONE_YEAR_MS });
 
-      res.redirect(302, "/");
+      res.redirect(302, ENV.frontendOrigin || "/");
     } catch (error) {
       console.error("[OAuth] Callback failed", error);
       res.status(500).json({ error: "OAuth callback failed" });
